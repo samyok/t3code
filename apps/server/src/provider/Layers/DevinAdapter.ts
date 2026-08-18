@@ -711,7 +711,7 @@ export function makeDevinAdapter(devinSettings: DevinSettings, options?: DevinAd
               provider: PROVIDER,
               threadId: input.threadId,
               turnId,
-              payload: { model: resolvedModel },
+              payload: resolvedModel ? { model: resolvedModel } : {},
             });
           }
 
