@@ -72,6 +72,7 @@ computer.
 | Codex       | Install [Codex CLI](https://developers.openai.com/codex/cli), then run `codex login`.        |
 | Claude      | Install [Claude Code](https://claude.com/product/claude-code), then run `claude auth login`. |
 | Cursor      | Install [Cursor CLI](https://cursor.com/cli), then run `agent login`.                        |
+| Devin       | Install [Devin CLI](https://docs.devin.ai/cli), then run `devin auth login`.                 |
 | Grok Build  | Install [Grok Build CLI](https://x.ai/cli), then run `grok login`.                           |
 | OpenCode    | Install [OpenCode](https://opencode.ai), then run `opencode auth login`.                     |
 | Antigravity | Install and sign in with Google from T3 Code's provider settings.                            |
@@ -87,6 +88,14 @@ installer owns the CLI (its own update command, Homebrew, or a global npm, pnpm,
 bun, or Vite+ install) and runs that installer. Otherwise update the CLI the same
 way you installed it. Homebrew installs compare against the version Homebrew
 offers, which can trail the npm release by a few hours.
+
+Devin runs locally through `devin acp` and uses that environment's CLI login or
+`WINDSURF_API_KEY`. Its **CLI default** model follows your Devin configuration;
+other models are discovered from your account. Enable Devin in provider settings,
+then select it in the model picker on any connected client. T3 Code also detects
+`devin-insiders` when `devin` is not on `PATH`. If both are installed, set
+**Binary path** to `devin-insiders` to use insiders for sessions, status checks,
+and updates; authenticate it with `devin-insiders auth login`.
 
 Add another provider instance for a separate account or configuration. Each
 instance can have its own environment variables, such as API keys or a custom

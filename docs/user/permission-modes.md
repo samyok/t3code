@@ -19,8 +19,12 @@ not prevent the agent from asking questions about the task.
 ## Provider differences
 
 Providers enforce permissions differently. Some read-only actions can proceed in **Supervised**.
-**Auto** uses automatic review on Codex, Claude, and Cursor; providers without an equivalent,
+**Auto** uses automatic review on Codex, Claude, Cursor, and Devin; providers without an equivalent,
 including OpenCode and Antigravity, fall back to asking.
+
+Devin supports **Auto-accept edits**, **Auto**, and **Full access**. Its ACP Code mode automatically
+accepts file edits, so **Supervised** is unavailable rather than silently allowing those edits.
+Plan mode can be toggled separately.
 
 For Grok, **Always allow this session** remembers the matching command or tool input. Other
 actions still require approval.
