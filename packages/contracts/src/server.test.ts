@@ -29,6 +29,18 @@ const baseProviderSnapshot = {
 };
 
 describe("ServerProvider", () => {
+  it("preserves provider-specific permission modes without restricting older providers", () => {
+    expect(decodeServerProvider(baseProviderSnapshot).supportedRuntimeModes).toBeUndefined();
+    expect(
+      decodeServerProvider({
+        ...baseProviderSnapshot,
+        instanceId: "devin",
+        driver: "devin",
+        supportedRuntimeModes: ["auto-accept-edits", "auto", "full-access"],
+      }).supportedRuntimeModes,
+    ).toEqual(["auto-accept-edits", "auto", "full-access"]);
+  });
+
   it("defaults capability arrays when decoding provider snapshots", () => {
     const parsed = decodeServerProvider({
       instanceId: "codex",

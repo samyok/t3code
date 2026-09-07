@@ -903,10 +903,16 @@ function ThreadSettingsChoiceContent(props: {
         )
       : undefined;
 
+  const displayedModel =
+    session.pendingModel ??
+    session.providerGroups.flatMap((group) => group.models).find(session.isApplied);
+  const supportedRuntimeModes = displayedModel?.supportedRuntimeModes;
   const submenuContent =
     props.submenu.kind === "runtime"
       ? {
-          rows: RUNTIME_MODE_CHOICES.map((choice) => ({
+          rows: RUNTIME_MODE_CHOICES.filter(
+            (choice) => supportedRuntimeModes?.includes(choice.mode) ?? true,
+          ).map((choice) => ({
             id: choice.mode,
             label: choice.label,
             description: choice.description,

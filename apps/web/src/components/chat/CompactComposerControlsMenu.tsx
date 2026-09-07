@@ -16,6 +16,7 @@ import { useComposerMenuState } from "./useComposerMenuState";
 export const CompactComposerControlsMenu = memo(function CompactComposerControlsMenu(props: {
   interactionMode: ProviderInteractionMode;
   runtimeMode: RuntimeMode;
+  supportedRuntimeModes?: ReadonlyArray<RuntimeMode> | undefined;
   showInteractionModeToggle: boolean;
   traitsMenuContent?: ReactNode;
   size?: "sm" | "xs";
@@ -76,10 +77,30 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
             props.onRuntimeModeChange(value as RuntimeMode);
           }}
         >
-          <MenuRadioItem value="approval-required">Supervised</MenuRadioItem>
-          <MenuRadioItem value="auto-accept-edits">Auto-accept edits</MenuRadioItem>
-          <MenuRadioItem value="auto">Auto</MenuRadioItem>
-          <MenuRadioItem value="full-access">Full access</MenuRadioItem>
+          <MenuRadioItem
+            value="approval-required"
+            disabled={props.supportedRuntimeModes?.includes("approval-required") === false}
+          >
+            Supervised
+          </MenuRadioItem>
+          <MenuRadioItem
+            value="auto-accept-edits"
+            disabled={props.supportedRuntimeModes?.includes("auto-accept-edits") === false}
+          >
+            Auto-accept edits
+          </MenuRadioItem>
+          <MenuRadioItem
+            value="auto"
+            disabled={props.supportedRuntimeModes?.includes("auto") === false}
+          >
+            Auto
+          </MenuRadioItem>
+          <MenuRadioItem
+            value="full-access"
+            disabled={props.supportedRuntimeModes?.includes("full-access") === false}
+          >
+            Full access
+          </MenuRadioItem>
         </MenuRadioGroup>
       </MenuPopup>
     </Menu>

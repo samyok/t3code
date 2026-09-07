@@ -13,6 +13,39 @@ import {
 } from "./modelOptions";
 
 describe("mobile model options", () => {
+  it("preserves Devin instance routing and supported permissions for live and fallback models", () => {
+    const config = {
+      providers: [
+        {
+          instanceId: "devin_work",
+          driver: "devin",
+          displayName: "Work Devin",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          supportedRuntimeModes: ["auto-accept-edits", "auto", "full-access"],
+          models: [
+            { slug: "devin-default", name: "CLI default", isDefault: true, capabilities: null },
+          ],
+        },
+      ],
+    } as unknown as ServerConfig;
+    const fallback = { instanceId: ProviderInstanceId.make("devin_work"), model: "custom-model" };
+    const options = buildModelOptions(config, fallback);
+    expect(options.map((option) => option.selection.instanceId)).toEqual([
+      "devin_work",
+      "devin_work",
+    ]);
+    expect(
+      options.every((option) => option.supportedRuntimeModes?.includes("auto-accept-edits")),
+    ).toBe(true);
+    expect(
+      options.every((option) => !option.supportedRuntimeModes?.includes("approval-required")),
+    ).toBe(true);
+    expect(groupByProvider(options)[0]?.providerLabel).toBe("Work Devin");
+    expect(resolveSelectableModelSelection(config, fallback)).toEqual(fallback);
+  });
+
   it("groups models by provider and flags legacy entries", () => {
     const config = {
       providers: [
