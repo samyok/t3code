@@ -436,12 +436,45 @@ describe("ServerSettings.providerInstances (slice-2 invariant)", () => {
   });
 });
 
+describe("Devin provider settings", () => {
+  it("round-trips first-party settings and supports typed patches", () => {
+    const settings = decodeServerSettings({
+      providers: {
+        devin: { enabled: true, binaryPath: " /custom/devin ", customModels: ["custom-model"] },
+      },
+    });
+    expect(settings.providers.devin).toEqual({
+      enabled: true,
+      binaryPath: "/custom/devin",
+      customModels: ["custom-model"],
+    });
+    expect(decodeServerSettings(encodeServerSettings(settings)).providers.devin).toEqual(
+      settings.providers.devin,
+    );
+    expect(
+      decodeServerSettingsPatch({
+        providers: { devin: { enabled: false, binaryPath: "devin-next" } },
+      }).providers?.devin,
+    ).toEqual({ enabled: false, binaryPath: "devin-next" });
+  });
+
+  it("keeps new instances opt-in and respects explicit enable and disable", () => {
+    const driver = ProviderDriverKind.make("devin");
+    expect(resolveProviderInstanceEnabled({ driver, config: {} })).toBe(false);
+    expect(resolveProviderInstanceEnabled({ driver, enabled: true, config: {} })).toBe(true);
+    expect(
+      resolveProviderInstanceEnabled({ driver, enabled: true, config: { enabled: false } }),
+    ).toBe(false);
+  });
+});
+
 describe("provider enabled defaults", () => {
   it("enables only the stable bindings by default", () => {
     const decoded = decodeServerSettings({});
     expect(decoded.providers.codex.enabled).toBe(true);
     expect(decoded.providers.claudeAgent.enabled).toBe(true);
     expect(decoded.providers.cursor.enabled).toBe(false);
+    expect(decoded.providers.devin.enabled).toBe(false);
     expect(decoded.providers.grok.enabled).toBe(false);
     expect(decoded.providers.opencode.enabled).toBe(false);
   });
