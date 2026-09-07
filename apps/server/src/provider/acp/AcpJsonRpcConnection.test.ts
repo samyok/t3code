@@ -32,6 +32,23 @@ const mockRuntimeOptions = {
 } satisfies AcpSessionRuntime.AcpSessionRuntimeOptions;
 
 describe("AcpSessionRuntime", () => {
+  it.effect("uses existing agent credentials without invoking interactive authentication", () =>
+    Effect.gen(function* () {
+      const { authMethodId: _authMethodId, ...options } = mockRuntimeOptions;
+      const requests: string[] = [];
+      const runtime = yield* AcpSessionRuntime.make({
+        ...options,
+        requestLogger: (event) =>
+          Effect.sync(() => {
+            if (event.status === "started") requests.push(event.method);
+          }),
+      });
+      const started = yield* runtime.start();
+      expect(started.sessionId).toBe("mock-session-1");
+      expect(requests).toEqual(["initialize", "session/new"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   for (const setupMethod of ["session/new", "session/resume"] as const) {
     it.effect(`buffers root metadata while ${setupMethod} startup is still pending`, () =>
       Effect.gen(function* () {
