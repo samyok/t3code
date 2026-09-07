@@ -16,6 +16,7 @@ import {
   getProviderSkillsForSlashMenu,
   isProviderSkillUserInvocable,
   resolveProviderSkillsForCwd,
+  resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -34,6 +35,7 @@ function composerSelectionAtEnd(draftMessage: string): ComposerEditorSelection {
 
 export function buildComposerSlashCommandItems(input: {
   readonly query: string;
+  readonly cwd?: string | null;
   readonly atMessageStart: boolean;
   readonly hasThread: boolean;
   readonly hasCompactableConversation?: boolean;
@@ -42,7 +44,7 @@ export function buildComposerSlashCommandItems(input: {
   readonly allowInteractionMode: boolean;
   readonly selectedProviderStatus: Pick<
     ServerProvider,
-    "driver" | "slashCommands" | "showInteractionModeToggle"
+    "driver" | "slashCommands" | "workspaceSnapshots" | "showInteractionModeToggle"
   > | null;
 }): ComposerCommandItem[] {
   const query = input.query.toLowerCase();
@@ -78,7 +80,10 @@ export function buildComposerSlashCommandItems(input: {
   // Providers expand commands only at the start of a message. T3 commands
   // change local state and do not have this restriction.
   if (!input.atMessageStart) return items;
-  for (const command of input.selectedProviderStatus?.slashCommands ?? []) {
+  const commands = input.selectedProviderStatus
+    ? resolveProviderSlashCommandsForCwd(input.selectedProviderStatus, input.cwd)
+    : [];
+  for (const command of commands) {
     if (!command.name.toLowerCase().includes(query)) continue;
     if (command.name === "compact" && !input.hasCompactableConversation) continue;
     // T3's own limits command is answered by the thread composer; New Task has
@@ -98,7 +103,7 @@ export function buildComposerSlashCommandItems(input: {
       type: "provider-slash-command",
       command,
       label: `/${command.name}`,
-      description: command.description ?? "",
+      description: command.description ?? command.input?.hint ?? "",
     });
   }
   return items;
@@ -278,6 +283,7 @@ export function useComposerCommandMenu({
       const q = trigger.query.toLowerCase();
       const commandItems = buildComposerSlashCommandItems({
         query: q,
+        cwd: projectCwd,
         atMessageStart: trigger.rangeStart === 0,
         hasThread,
         hasCompactableConversation,
@@ -402,6 +408,7 @@ export function useComposerCommandMenu({
     hasCompactableConversation,
     onUpdateInteractionMode,
     pathSearch.entries,
+    projectCwd,
     selectedProviderStatus,
     skills,
     trigger,

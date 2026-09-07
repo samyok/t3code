@@ -23,6 +23,41 @@ describe("mobile slash commands", () => {
     slashCommands: [{ name: "plan", description: "Plan with Antigravity" }],
   };
 
+  it.each([
+    { cwd: "/one", expected: ["/workspace-review"] },
+    { cwd: "/two", expected: [] },
+    { cwd: "/other", expected: ["/global-help"] },
+    { cwd: null, expected: ["/global-help"] },
+  ])("uses the command catalog for $cwd without leaking other workspaces", ({ cwd, expected }) => {
+    const items = buildComposerSlashCommandItems({
+      query: "",
+      cwd,
+      atMessageStart: true,
+      hasThread: true,
+      allowInteractionMode: false,
+      selectedProviderStatus: {
+        driver: ProviderDriverKind.make("cursor"),
+        slashCommands: [{ name: "global-help" }],
+        workspaceSnapshots: [
+          {
+            cwd: "/one",
+            checkedAt: "2026-09-01T00:00:00.000Z",
+            slashCommands: [{ name: "workspace-review", input: { hint: "path" } }],
+            skills: [],
+          },
+          { cwd: "/two", checkedAt: "2026-09-01T00:00:00.000Z", slashCommands: [], skills: [] },
+        ],
+      },
+    });
+    expect(
+      items.filter((item) => item.type === "provider-slash-command").map((item) => item.label),
+    ).toEqual(expected);
+    if (cwd === "/one")
+      expect(items.find((item) => item.type === "provider-slash-command")?.description).toBe(
+        "path",
+      );
+  });
+
   it.each([false, true])(
     "keeps native /plan with legacy mode enabled=%s",
     (allowInteractionMode) => {

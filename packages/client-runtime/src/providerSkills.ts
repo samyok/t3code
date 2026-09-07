@@ -104,7 +104,7 @@ export function resolveProviderSkillSourceKind(
 }
 
 function resolveProviderWorkspaceSnapshot(
-  provider: ServerProvider,
+  provider: Pick<ServerProvider, "workspaceSnapshots">,
   cwd: string | null | undefined,
 ) {
   if (!cwd) return undefined;
@@ -119,7 +119,7 @@ export function resolveProviderSkillsForCwd(
 }
 
 export function resolveProviderSlashCommandsForCwd(
-  provider: ServerProvider,
+  provider: Pick<ServerProvider, "slashCommands" | "workspaceSnapshots">,
   cwd: string | null | undefined,
 ): ServerProvider["slashCommands"] {
   return resolveProviderWorkspaceSnapshot(provider, cwd)?.slashCommands ?? provider.slashCommands;
