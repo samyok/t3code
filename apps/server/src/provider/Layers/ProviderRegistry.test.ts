@@ -2615,6 +2615,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, ServerSettingsModule.layerTest(), Te
                 "claudeAgent",
                 "codex",
                 "cursor",
+                "devin",
                 "grok",
                 "opencode",
               ]);
@@ -2625,6 +2626,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, ServerSettingsModule.layerTest(), Te
                 "Cursor is disabled in T3 Code settings.",
               );
               assert.strictEqual(cursorSpawned, false);
+              const devinProvider = providers.find(
+                (provider) => provider.instanceId === ProviderInstanceId.make("devin"),
+              );
+              assert.strictEqual(devinProvider?.enabled, false);
+              assert.strictEqual(devinProvider?.status, "disabled");
             }).pipe(Effect.provide(runtimeServices));
           }),
       );
