@@ -37,6 +37,14 @@ const SessionUpdateNotification = jsonRpcNotification(
   AcpSchema.SessionNotification,
 );
 const decodePromptRequestLine = Schema.decodeEffect(Schema.fromJsonString(PromptRequest));
+const decodeRequestId = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ id: AcpError.AcpRequestId })),
+);
+const NativeErrorResponse = Schema.Struct({
+  jsonrpc: Schema.Literal("2.0"),
+  id: AcpError.AcpRequestId,
+  error: AcpSchema.Error,
+});
 const XAiPromptCompleteNotification = jsonRpcNotification(
   "_x.ai/session/prompt_complete",
   Schema.Struct({
@@ -85,6 +93,49 @@ function concatBytes(chunks: ReadonlyArray<Uint8Array>): Uint8Array {
 }
 
 it.layer(NodeServices.layer)("effect-acp client", (it) => {
+  for (const method of ["session/prompt", "x/test"] as const) {
+    it.effect(`preserves native JSON-RPC errors from ${method} as typed failures`, () =>
+      Effect.gen(function* () {
+        const { stdio, input, output } = yield* makeInMemoryStdio();
+        const acp = yield* AcpClient.make(stdio);
+        const request =
+          method === "session/prompt"
+            ? acp.agent.prompt({
+                sessionId: "session-1",
+                prompt: [{ type: "text", text: "Hello" }],
+              })
+            : acp.raw.request(method, {});
+        const fiber = yield* request.pipe(
+          Effect.match({
+            onFailure: (error) => error,
+            onSuccess: () => assert.fail("Expected an RPC error"),
+          }),
+          Effect.forkScoped,
+        );
+        const { id } = yield* decodeRequestId(yield* Queue.take(output));
+        yield* Queue.offer(
+          input,
+          yield* encodeJsonl(NativeErrorResponse, {
+            jsonrpc: "2.0",
+            id,
+            error: {
+              code: -32000,
+              message: "Authentication required",
+              data: { detail: "Sign in first" },
+            },
+          }),
+        );
+        const error = yield* Fiber.join(fiber);
+        if (error._tag !== "AcpRequestError")
+          return assert.fail(`Expected a request error, got ${error._tag}`);
+        assert.equal(error.code, -32000);
+        assert.equal(error.message, "Authentication required");
+        assert.equal(error.method, method);
+        assert.deepEqual(error.data, { detail: "Sign in first" });
+      }),
+    );
+  }
+
   const makeHandle = (env?: Record<string, string>) =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;

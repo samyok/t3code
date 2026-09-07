@@ -411,7 +411,21 @@ export const makeAcpPatchedProtocol = Effect.fn("makeAcpPatchedProtocol")(functi
       case "Request":
         return handleRequestEncoded(message);
       case "Exit":
-        return handleExitEncoded(message);
+        return handleExitEncoded(
+          message.exit._tag === "Failure"
+            ? {
+                ...message,
+                exit: {
+                  ...message.exit,
+                  cause: message.exit.cause.map((reason) =>
+                    reason._tag === "Die" && isProtocolError(reason.defect)
+                      ? { _tag: "Fail" as const, error: reason.defect }
+                      : reason,
+                  ),
+                },
+              }
+            : message,
+        );
       case "Chunk":
         return Ref.get(extPending).pipe(
           Effect.flatMap((pending) => {
