@@ -111,6 +111,10 @@ export interface DevinAdapterOptions {
   readonly instanceId?: ProviderInstanceId;
   readonly environment?: NodeJS.ProcessEnv;
   readonly nativeEventLogger?: EventNdjsonLogger;
+  readonly onAvailableCommands?: (
+    commands: ReadonlyArray<AcpSchema.AvailableCommand>,
+    cwd: string,
+  ) => Effect.Effect<void>;
 }
 
 function nativeMode(runtimeMode: RuntimeMode): string {
@@ -436,6 +440,10 @@ export const makeDevinAdapter = Effect.fn("makeDevinAdapter")(function* (
               return;
             }
             if (ctx.stopped) return;
+            if (event._tag === "AvailableCommandsUpdated") {
+              yield* options.onAvailableCommands?.(event.availableCommands, cwd) ?? Effect.void;
+              return;
+            }
             const base = {
               stamp: yield* stamp,
               provider: PROVIDER,
@@ -523,6 +531,7 @@ export const makeDevinAdapter = Effect.fn("makeDevinAdapter")(function* (
           ),
           Effect.forkIn(scope),
         );
+        yield* runtime.drainEvents;
         sessions.set(input.threadId, ctx);
         transferred = true;
         yield* emit({

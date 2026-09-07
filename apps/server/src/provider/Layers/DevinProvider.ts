@@ -1,6 +1,11 @@
 import {
   DEVIN_DEFAULT_MODEL,
+  ProviderDriverKind,
   type DevinSettings,
+  type ProviderInstanceId,
+  type ServerProvider,
+  type ServerProviderSlashCommand,
+  type ServerProviderWorkspaceSnapshot,
   type ServerProviderAuth,
   type ServerProviderModel,
 } from "@t3tools/contracts";
@@ -11,9 +16,12 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
 import { makeDevinAcpRuntime, resolveDevinBinaryPath } from "../acp/DevinAcpSupport.ts";
+import { ProviderDriverError } from "../Errors.ts";
 import {
   AUTH_PROBE_TIMEOUT_MS,
   buildServerProvider,
@@ -121,16 +129,154 @@ const runDevinCommand = Effect.fn("runDevinCommand")(function* (
   settings: DevinSettings,
   args: ReadonlyArray<string>,
   environment: NodeJS.ProcessEnv,
+  cwd?: string,
 ) {
   const command = settings.binaryPath || "devin";
   const resolved = yield* resolveSpawnCommand(command, args, { env: environment });
   return yield* spawnAndCollect(
     command,
     ChildProcess.make(resolved.command, resolved.args, {
+      ...(cwd ? { cwd } : {}),
       env: environment,
       shell: resolved.shell,
     }),
   );
+});
+
+const decodeSkillCommands = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        description: Schema.optional(Schema.String),
+        triggers: Schema.optional(Schema.Array(Schema.String)),
+        errors: Schema.optional(Schema.Array(Schema.Unknown)),
+      }),
+    ),
+  ),
+);
+
+export function buildDevinSlashCommands(
+  commands: ReadonlyArray<{
+    readonly name: string;
+    readonly description?: string | null | undefined;
+    readonly input?: { readonly hint: string } | null | undefined;
+  }>,
+): ReadonlyArray<ServerProviderSlashCommand> {
+  const seen = new Set<string>();
+  return commands.flatMap((command) => {
+    const name = command.name.trim().replace(/^\/+/, "");
+    if (!name || seen.has(name)) return [];
+    seen.add(name);
+    const description = command.description?.trim();
+    const hint = command.input?.hint.trim();
+    return [
+      { name, ...(description ? { description } : {}), ...(hint ? { input: { hint } } : {}) },
+    ];
+  });
+}
+
+export const makeDevinCommandCatalog = Effect.fn("makeDevinCommandCatalog")(function* (input: {
+  readonly settings: DevinSettings;
+  readonly instanceId: ProviderInstanceId;
+  readonly environment: NodeJS.ProcessEnv;
+}) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const workspaces = yield* SubscriptionRef.make<ReadonlyArray<ServerProviderWorkspaceSnapshot>>(
+    [],
+  );
+  const discoveryError = (cwd: string, detail: string, cause?: unknown) =>
+    new ProviderDriverError({
+      driver: ProviderDriverKind.make("devin"),
+      instanceId: input.instanceId,
+      detail: `Could not discover Devin commands for '${cwd}': ${detail}`,
+      cause,
+    });
+  const updateCommands = Effect.fn("DevinCommandCatalog.updateCommands")(function* (
+    cwd: string,
+    commands: ReadonlyArray<ServerProviderSlashCommand>,
+    onlyIfMissing = false,
+  ) {
+    const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    yield* SubscriptionRef.update(workspaces, (current) => {
+      const previous = current.find((workspace) => workspace.cwd === cwd);
+      if (
+        previous &&
+        (onlyIfMissing ||
+          (previous.slashCommands.length === commands.length &&
+            commands.every((command, index) => {
+              const old = previous.slashCommands[index];
+              return (
+                old?.name === command.name &&
+                old.description === command.description &&
+                old.input?.hint === command.input?.hint
+              );
+            })))
+      )
+        return current;
+      return [
+        ...current.filter((workspace) => workspace.cwd !== cwd),
+        { cwd, checkedAt, slashCommands: commands, skills: previous?.skills ?? [] },
+      ].slice(-32);
+    });
+  });
+  const withSnapshot = (snapshot: ServerProvider) =>
+    SubscriptionRef.get(workspaces).pipe(
+      Effect.map((workspaceSnapshots) => ({
+        ...snapshot,
+        workspaceSnapshots:
+          snapshot.enabled && snapshot.auth.status !== "unauthenticated" ? workspaceSnapshots : [],
+      })),
+    );
+  const snapshotForCwd = Effect.fn("DevinCommandCatalog.snapshotForCwd")(function* (
+    cwd: string,
+    snapshot: ServerProvider,
+  ) {
+    if (!snapshot.enabled || !snapshot.installed || snapshot.auth.status === "unauthenticated")
+      return snapshot;
+    if (!(yield* SubscriptionRef.get(workspaces)).some((workspace) => workspace.cwd === cwd)) {
+      const result = yield* Effect.gen(function* () {
+        const binaryPath = yield* resolveDevinBinaryPath(
+          input.settings.binaryPath,
+          input.environment,
+        );
+        return yield* runDevinCommand(
+          { ...input.settings, binaryPath },
+          ["skills", "list", "--trigger", "user", "--json"],
+          input.environment,
+          cwd,
+        );
+      }).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.mapError((cause) => discoveryError(cwd, "CLI invocation failed", cause)),
+        Effect.timeoutOption(10_000),
+      );
+      if (Option.isNone(result)) return yield* discoveryError(cwd, "CLI invocation timed out");
+      if (result.value.code !== 0)
+        return yield* discoveryError(cwd, `CLI exited with code ${result.value.code}`);
+      const skills = yield* decodeSkillCommands(result.value.stdout).pipe(
+        Effect.mapError((cause) => discoveryError(cwd, "invalid skill catalog", cause)),
+      );
+      const commands = buildDevinSlashCommands([
+        ...snapshot.slashCommands,
+        ...skills.filter(
+          (skill) => (!skill.triggers || skill.triggers.includes("user")) && !skill.errors?.length,
+        ),
+      ]);
+      yield* updateCommands(cwd, commands, true);
+    }
+    const next = yield* withSnapshot(snapshot);
+    const workspace = next.workspaceSnapshots.find((entry) => entry.cwd === cwd);
+    return { ...next, slashCommands: workspace?.slashCommands ?? next.slashCommands };
+  });
+  return {
+    withSnapshot,
+    snapshotForCwd,
+    onAvailableCommands: (commands: Parameters<typeof buildDevinSlashCommands>[0], cwd: string) =>
+      input.settings.enabled ? updateCommands(cwd, buildDevinSlashCommands(commands)) : Effect.void,
+    clear: SubscriptionRef.update(workspaces, (current) => (current.length > 0 ? [] : current)),
+    changes: SubscriptionRef.changes(workspaces).pipe(Stream.changes),
+  };
 });
 
 export const checkDevinProviderStatus = Effect.fn("checkDevinProviderStatus")(function* (

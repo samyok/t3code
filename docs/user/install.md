@@ -97,6 +97,10 @@ then select it in the model picker on any connected client. T3 Code also detects
 **Binary path** to `devin-insiders` to use insiders for sessions, status checks,
 and updates; authenticate it with `devin-insiders auth login`.
 
+Type `/` to find Devin commands and skills. Skills are available before the first
+turn. The full native command list loads when Devin starts in the thread; send
+`/help` to load and list those commands.
+
 Add another provider instance for a separate account or configuration. Each
 instance can have its own environment variables, such as API keys or a custom
 base URL. Mark secret values as sensitive; after saving, T3 Code does not display

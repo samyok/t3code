@@ -51,6 +51,13 @@ if (args[0] === "models") {
   }));
   process.exit(Number(process.env.T3_DEVIN_MODELS_EXIT ?? "0"));
 }
+if (args[0] === "skills" && args[1] === "list") {
+  log({ method: "skills/cwd", params: { cwd: process.cwd() } });
+  console.log(process.env.T3_DEVIN_SKILLS_OUTPUT ?? JSON.stringify([
+    { name: "workspace-review", description: "Review this workspace", triggers: ["user"], errors: [] }
+  ]));
+  process.exit(Number(process.env.T3_DEVIN_SKILLS_EXIT ?? "0"));
+}
 if (args[0] !== "acp") process.exit(1);
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
 const reply = (id, result) => send({ id, result });
@@ -94,7 +101,7 @@ lines.on("line", line => {
     if (params.sessionId) sessionId = params.sessionId;
     if (method === "session/load" && process.env.T3_DEVIN_LOADED_MODEL) currentModel = process.env.T3_DEVIN_LOADED_MODEL;
     if (method === "session/load") update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Old replay" } });
-    update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact", description: "Compact context" }] });
+    update({ sessionUpdate: "available_commands_update", availableCommands: JSON.parse(process.env.T3_DEVIN_COMMANDS ?? '[{"name":"compact","description":"Compact context"}]') });
     reply(id, { ...(method === "session/new" ? { sessionId } : {}),
       modes: { currentModeId: currentMode, availableModes: modes.map(value => ({ id: value, name: value })) }, configOptions: configOptions() });
   } else if (method === "session/set_config_option") {
@@ -106,6 +113,7 @@ lines.on("line", line => {
     if (process.env.T3_DEVIN_FAIL_PROMPT === "1") return fail(id, "Prompt failed");
     activePrompt = id;
     promptCount += 1;
+    if (process.env.T3_DEVIN_UPDATED_COMMANDS) update({ sessionUpdate: "available_commands_update", availableCommands: JSON.parse(process.env.T3_DEVIN_UPDATED_COMMANDS) });
     update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Thinking" } });
     update({ sessionUpdate: "plan", entries: [{ content: "Implement feature", priority: "medium", status: "in_progress" }] });
     update({ sessionUpdate: "tool_call", toolCallId: "tool-1", title: "Read project", kind: "read", status: "completed" });

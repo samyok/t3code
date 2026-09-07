@@ -1,6 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { DEVIN_DEFAULT_MODEL, DevinSettings } from "@t3tools/contracts";
+import {
+  DEVIN_DEFAULT_MODEL,
+  DevinSettings,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import { HostProcessEnvironment } from "@t3tools/shared/hostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
@@ -9,12 +14,110 @@ import * as Schema from "effect/Schema";
 import { makeMockDevin } from "../../testUtils/mockDevin.ts";
 import {
   buildInitialDevinProviderSnapshot,
+  buildDevinSlashCommands,
   checkDevinProviderStatus,
+  makeDevinCommandCatalog,
   parseDevinAuthStatus,
   parseDevinModels,
 } from "./DevinProvider.ts";
 
 const decodeSettings = Schema.decodeSync(DevinSettings);
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const makeCommandHarness = Effect.fn("makeCommandHarness")(function* (
+  binaryPath = "/not-installed/devin",
+) {
+  const instanceId = ProviderInstanceId.make("devin-commands");
+  const settings = decodeSettings({ enabled: true, binaryPath });
+  const catalog = yield* makeDevinCommandCatalog({
+    settings,
+    instanceId,
+    environment: yield* HostProcessEnvironment,
+  });
+  const snapshot = {
+    ...(yield* buildInitialDevinProviderSnapshot(settings)),
+    instanceId,
+    driver: ProviderDriverKind.make("devin"),
+  };
+  return { catalog, snapshot };
+});
+
+it("normalizes native slash commands without losing namespaces or argument hints", () => {
+  expect(
+    buildDevinSlashCommands([
+      { name: " /plugin:review ", description: " Review files ", input: { hint: " path " } },
+      { name: "plugin:review", description: "Duplicate" },
+      { name: "   ", description: "Ignored" },
+      { name: "help", description: "", input: { hint: " " } },
+    ]),
+  ).toEqual([
+    { name: "plugin:review", description: "Review files", input: { hint: "path" } },
+    { name: "help" },
+  ]);
+});
+
+it.effect("keeps native command catalogs scoped and removes commands on empty updates", () =>
+  Effect.gen(function* () {
+    const { catalog, snapshot } = yield* makeCommandHarness();
+    const first = [{ name: "project-one", description: "First workspace" }];
+    const second = [{ name: "project-two", description: "Second workspace" }];
+    yield* catalog.onAvailableCommands(first, "/workspace-one");
+    yield* catalog.onAvailableCommands(second, "/workspace-two");
+    expect((yield* catalog.snapshotForCwd("/workspace-one", snapshot)).slashCommands).toEqual(
+      first,
+    );
+    expect((yield* catalog.snapshotForCwd("/workspace-two", snapshot)).slashCommands).toEqual(
+      second,
+    );
+    expect((yield* catalog.withSnapshot(snapshot)).slashCommands).toEqual(snapshot.slashCommands);
+    yield* catalog.onAvailableCommands([], "/workspace-one");
+    expect((yield* catalog.snapshotForCwd("/workspace-one", snapshot)).slashCommands).toEqual([]);
+    expect((yield* catalog.snapshotForCwd("/workspace-two", snapshot)).slashCommands).toEqual(
+      second,
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("bounds command metadata and clears it when the provider loses access", () =>
+  Effect.gen(function* () {
+    const { catalog, snapshot } = yield* makeCommandHarness();
+    for (let index = 0; index < 35; index++)
+      yield* catalog.onAvailableCommands([{ name: "help" }], `/workspace-${index}`);
+    const loaded = yield* catalog.withSnapshot(snapshot);
+    expect(loaded.workspaceSnapshots).toHaveLength(32);
+    expect(loaded.workspaceSnapshots[0]?.cwd).toBe("/workspace-3");
+    yield* catalog.clear;
+    expect((yield* catalog.withSnapshot(snapshot)).workspaceSnapshots).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("lists only usable user-invocable CLI skills as slash commands", () =>
+  Effect.gen(function* () {
+    const cli = yield* makeMockDevin({
+      T3_DEVIN_SKILLS_OUTPUT: encodeJson([
+        { name: "plugin:review", description: "Review", triggers: ["user"], errors: [] },
+        { name: "model-only", triggers: ["model"], errors: [] },
+        { name: "broken", triggers: ["user"], errors: ["Invalid skill"] },
+      ]),
+    });
+    const { catalog, snapshot } = yield* makeCommandHarness(cli.binaryPath);
+    const names = (yield* catalog.snapshotForCwd(cli.cwd, snapshot)).slashCommands.map(
+      (command) => command.name,
+    );
+    expect(names).toContain("plugin:review");
+    expect(names).not.toContain("model-only");
+    expect(names).not.toContain("broken");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("does not cache a failed CLI lookup as an empty workspace catalog", () =>
+  Effect.gen(function* () {
+    const cli = yield* makeMockDevin({ T3_DEVIN_SKILLS_OUTPUT: "not-json" });
+    const { catalog, snapshot } = yield* makeCommandHarness(cli.binaryPath);
+    const error = yield* catalog.snapshotForCwd(cli.cwd, snapshot).pipe(Effect.flip);
+    expect(error).toMatchObject({ _tag: "ProviderDriverError" });
+    expect((yield* catalog.withSnapshot(snapshot)).workspaceSnapshots).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it.effect("does not spawn a disabled Devin provider", () =>
   Effect.gen(function* () {
