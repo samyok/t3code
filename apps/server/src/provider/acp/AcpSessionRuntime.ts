@@ -616,7 +616,7 @@ export const make = (
           });
         }
         const allowedValues = collectSessionConfigOptionValues(configOption);
-        if (allowedValues.includes(value)) {
+        if (allowedValues.length === 0 || allowedValues.includes(value)) {
           return;
         }
         return yield* new EffectAcpErrors.AcpRequestError({

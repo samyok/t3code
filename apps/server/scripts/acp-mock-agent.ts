@@ -254,12 +254,15 @@ function configOptions(): ReadonlyArray<AcpSchema.SessionConfigOption> {
       category: "model",
       type: "select" as const,
       currentValue: currentModelId,
-      options: [
-        { value: "default", name: "Auto" },
-        { value: "composer-2", name: "Composer 2" },
-        { value: "composer-2[fast=true]", name: "Composer 2 Fast" },
-        { value: "gpt-5.3-codex[reasoning=medium,fast=false]", name: "Codex 5.3" },
-      ],
+      options:
+        process.env.T3_ACP_EMPTY_MODEL_OPTIONS === "1"
+          ? []
+          : [
+              { value: "default", name: "Auto" },
+              { value: "composer-2", name: "Composer 2" },
+              { value: "composer-2[fast=true]", name: "Composer 2 Fast" },
+              { value: "gpt-5.3-codex[reasoning=medium,fast=false]", name: "Codex 5.3" },
+            ],
     },
   ];
 }

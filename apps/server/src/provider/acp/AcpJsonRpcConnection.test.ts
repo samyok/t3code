@@ -49,6 +49,23 @@ describe("AcpSessionRuntime", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("forwards model selections while the agent's catalog is still loading", () =>
+    Effect.gen(function* () {
+      const runtime = yield* AcpSessionRuntime.make({
+        ...mockRuntimeOptions,
+        spawn: { ...mockRuntimeOptions.spawn, env: { T3_ACP_EMPTY_MODEL_OPTIONS: "1" } },
+      });
+      yield* runtime.start();
+      expect(
+        (yield* runtime.getConfigOptions).find((option) => option.id === "model"),
+      ).toMatchObject({ options: [] });
+      yield* runtime.setModel("composer-2");
+      expect(
+        (yield* runtime.getConfigOptions).find((option) => option.id === "model"),
+      ).toMatchObject({ currentValue: "composer-2" });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   for (const setupMethod of ["session/new", "session/resume"] as const) {
     it.effect(`buffers root metadata while ${setupMethod} startup is still pending`, () =>
       Effect.gen(function* () {
